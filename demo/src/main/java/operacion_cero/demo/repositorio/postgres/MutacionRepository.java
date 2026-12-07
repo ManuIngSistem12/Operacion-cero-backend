@@ -17,4 +17,7 @@ public interface MutacionRepository extends JpaRepository<Mutacion, Integer> {
 
     /** Datos que Neo4j no tiene (el efecto en texto) para un grupo de mutaciones. */
     List<Mutacion> findByIdIn(Collection<Integer> ids);
+
+    /** Catálogo de mutaciones de un agente: el motor elige de aquí las mutaciones espontáneas. */
+    List<Mutacion> findByAgenteId(Integer agenteId);
 }

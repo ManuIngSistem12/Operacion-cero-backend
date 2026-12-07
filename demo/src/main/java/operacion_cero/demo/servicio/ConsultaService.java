@@ -157,7 +157,7 @@ public class ConsultaService {
         for (Ciudad c : ciudadRepo.findAllByOrderByIdAsc()) {
             for (VecinoDto v : grafo.vecinos(partidaId, c.getId()).vecinos()) {
                 if (c.getId() < v.ciudadId()) {   // cada ruta está guardada en los dos sentidos: se toma una vez
-                    rutas.add(new RutaDto(c.getId(), v.ciudadId(), v.tipoRuta(), v.estado()));
+                    rutas.add(new RutaDto(c.getId(), v.ciudadId(), v.tipoRuta(), v.estado(), v.flujo()));
                 }
             }
         }

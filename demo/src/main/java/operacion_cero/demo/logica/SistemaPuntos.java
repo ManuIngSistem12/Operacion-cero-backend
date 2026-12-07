@@ -9,6 +9,7 @@ import operacion_cero.demo.modelos.Partida;
  *  - Muertes:          1 punto cada MUERTES_POR_PUNTO muertes
  *  - Contagios:        1 punto cada INFECTADOS_POR_PUNTO nuevos infectados (para que al inicio, sin muertes, también se gane algo)
  *  - Ciudad nueva:     PUNTOS_POR_CIUDAD por cada ciudad que se infecta por primera vez
+ *  - Ciudad arrasada:  PUNTOS_POR_CIUDAD_ARRASADA cuando una ciudad se queda sin sanos
  *
  * Las fracciones se guardan en EstadoJuego.puntosParciales para no perderlas entre días.
  */
@@ -19,6 +20,7 @@ public class SistemaPuntos {
     static final int MUERTES_POR_PUNTO    = 500;
     static final int INFECTADOS_POR_PUNTO = 20_000;
     static final int PUNTOS_POR_CIUDAD    = 2;
+    public static final int PUNTOS_POR_CIUDAD_ARRASADA = 8;
 
     public void iniciar(Partida partida) {
         partida.setPuntos(PUNTOS_INICIALES);
@@ -29,7 +31,8 @@ public class SistemaPuntos {
         double ganados = e.getPuntosParciales()
                 + hoy.nuevasMuertes() / (double) MUERTES_POR_PUNTO
                 + hoy.nuevosInfectados() / (double) INFECTADOS_POR_PUNTO
-                + hoy.ciudadesNuevas().size() * PUNTOS_POR_CIUDAD;
+                + hoy.ciudadesNuevas().size() * PUNTOS_POR_CIUDAD
+                + hoy.ciudadesArrasadas().size() * PUNTOS_POR_CIUDAD_ARRASADA;
 
         int enteros = (int) Math.floor(ganados);
         e.setPuntosParciales(ganados - enteros);

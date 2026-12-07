@@ -2,6 +2,7 @@ package operacion_cero.demo.logica;
 
 import operacion_cero.demo.modelos.Ciudad;
 import operacion_cero.demo.modelos.EstadoCiudad;
+import operacion_cero.demo.modelos.EventoPartida;
 
 import java.time.LocalDateTime;
 import java.util.*;
@@ -9,22 +10,26 @@ import java.util.*;
 /**
  * Avanza la enfermedad UN día:
  *  1. Dentro de cada ciudad: nuevos contagios, muertes y recuperados.
- *  2. Entre ciudades: la enfermedad salta por las rutas abiertas (grafo de Neo4j).
+ *  2. Entre ciudades: la enfermedad salta por las rutas según su flujo (abierta 100 %, restringida 30 %,
+ *     casi cerrada 10 %) y el tipo de ruta.
+ *  3. Rebrotes en ciudades limpias si la enfermedad tiene una mutación latente.
  *
  * Todas las constantes están arriba para ajustar el balance sin tocar la lógica.
  */
 public class MotorPropagacion {
 
     // --- Balance (ajustar aquí) ---
-    static final double ESCALA_CONTAGIO     = 0.5;   // fracción máx. de contagios por infectado y día
-    static final double ESCALA_LETALIDAD    = 0.07;  // fracción máx. de infectados que mueren por día
-    static final double RECUPERACION_BASE   = 0.01;  // se recupera 1% de infectados al día sin cura
-    static final double RECUPERACION_CURA   = 0.15;  // extra cuando la cura está al 100%
-    static final double BONO_POR_MUTACION   = 0.15;  // +15% por cada mutación de la clase
-    static final double FACTOR_CUARENTENA   = 0.4;   // una ciudad cerrada contagia al 40%
+    static final double ESCALA_CONTAGIO     = 0.6;   // fracción máx. de contagios por infectado y día
+    static final double ESCALA_LETALIDAD    = 0.06;  // fracción máx. de infectados que mueren por día
+    static final double RECUPERACION_BASE   = 0.01;  // se recupera 1 % de infectados al día sin cura
+    static final double RECUPERACION_CURA   = 0.06;  // extra cuando la cura está al 100 %
+    static final double FACTOR_CUARENTENA   = 0.5;   // una ciudad en cuarentena contagia a la mitad
     static final int    UMBRAL_SALTO        = 50;    // infectados mínimos para saltar a otra ciudad
-    static final double PROB_SALTO_BASE     = 0.15;  // probabilidad mínima de salto por ruta y día
+    static final double PROB_SALTO_BASE     = 0.2;   // probabilidad de salto por ruta abierta y día
     static final double PROB_SALTO_MAX      = 0.6;
+    static final double PROB_REBROTE        = 0.04;  // por ciudad limpia y día, con mutación latente
+    static final double SANOS_RESIDUALES    = 0.005; // si queda menos del 0,5 % sano en una ciudad con
+                                                     // infectados, ese resto ya no puede esconderse
     static final int    INFECTADOS_INICIALES = 10;
 
     private final Random random;
@@ -33,18 +38,24 @@ public class MotorPropagacion {
         this.random = random;
     }
 
-    /** Resumen de lo que pasó hoy; lo usan SistemaPuntos y GameLoop. */
-    public record Propagacion(long nuevosInfectados, long nuevasMuertes,
-                              long nuevosRecuperados, List<String> ciudadesNuevas) { }
+    /** Un salto de la enfermedad de una ciudad a otra (para la cadena de contagio en Neo4j). */
+    public record Contagio(int origenId, int destinoId, String tipoRuta) { }
 
-    public Propagacion propagarDia(EstadoJuego e) {
+    /** Resumen de lo que pasó hoy; lo usan SistemaPuntos, RespuestaDelPais y GameLoop. */
+    public record Propagacion(long nuevosInfectados, long nuevasMuertes, long nuevosRecuperados,
+                              List<String> ciudadesNuevas, List<Contagio> contagios,
+                              List<String> ciudadesArrasadas, List<EventoPartida> eventos) { }
+
+    public Propagacion propagarDia(EstadoJuego e, EfectosMutaciones ef, RespuestaDelPais.ModificadoresDia mod) {
         AgenteJuego agente = e.getAgente();
-        int mutInfeccion   = e.contarMutaciones("infeccion");
-        int mutLetalidad   = e.contarMutaciones("letalidad");
-        int mutResistencia = e.contarMutaciones("resistencia");
-
         long totalNuevos = 0, totalMuertes = 0, totalRecuperados = 0;
+        List<EventoPartida> eventos = new ArrayList<>();
         LocalDateTime ahora = LocalDateTime.now();
+
+        Set<Integer> conSanosAntes = new HashSet<>();
+        for (EstadoCiudad ec : e.getCiudades()) {
+            if (EstadoJuego.sanos(ec) > 0) conSanosAntes.add(ec.getCiudad().getId());
+        }
 
         // 1) Evolución dentro de cada ciudad
         for (EstadoCiudad ec : e.getCiudades()) {
@@ -52,27 +63,32 @@ public class MotorPropagacion {
             if (infectados <= 0) continue;
 
             Ciudad c = ec.getCiudad();
-            long poblacion = c.getPoblacion();
-            long sanos = Math.max(0, poblacion - infectados - ec.getMuertos() - ec.getRecuperados());
+            long vivos = Math.max(1, c.getPoblacion() - ec.getMuertos());
+            long sanos = EstadoJuego.sanos(ec);
 
             // Contagios
             double tasaContagio = agente.getInfectividadBase() / 100.0
-                    * factorPropagacion(agente, c)
+                    * factorPropagacion(agente, c, ef)
                     * ESCALA_CONTAGIO
-                    * (1 + BONO_POR_MUTACION * mutInfeccion);
-            if (Boolean.TRUE.equals(ec.getCerrada())) tasaContagio *= FACTOR_CUARENTENA;
-            long nuevos = Math.min(sanos, redondeoAleatorio(infectados * tasaContagio * sanos / (double) poblacion));
+                    * ef.getContagio()
+                    * mod.factorContagio();
+            if (c.getHigiene() != null && c.getHigiene() < 3) tasaContagio *= 1 + ef.getAguaSucia();
+            boolean cuarentena = Boolean.TRUE.equals(ec.getCerrada())
+                    && !mod.ciudadesDesobedientes().contains(c.getId());
+            if (cuarentena) tasaContagio *= FACTOR_CUARENTENA;
+            long nuevos = Math.min(sanos, redondeoAleatorio(infectados * tasaContagio * sanos / (double) vivos));
+            if (sanos <= c.getPoblacion() * SANOS_RESIDUALES) nuevos = sanos;
 
             // Muertes
             double tasaMuerte = agente.getLetalidadBase() / 100.0
                     * agente.factorLetalidad(c.getSalud(), c.getAltitud())
                     * ESCALA_LETALIDAD
-                    * (1 + BONO_POR_MUTACION * mutLetalidad);
+                    * ef.getLetalidad();
             long muertes = Math.min(infectados, redondeoAleatorio(infectados * tasaMuerte));
 
             // Recuperados: crece con la cura, la resistencia del agente lo frena
             double tasaRecuperacion = (RECUPERACION_BASE + RECUPERACION_CURA * e.getProgresoCura() / 100.0)
-                    * factorResistencia(agente, mutResistencia);
+                    * factorResistencia(agente, ef);
             long recuperados = Math.min(infectados - muertes, redondeoAleatorio(infectados * tasaRecuperacion));
 
             ec.setInfectados((int) (infectados + nuevos - muertes - recuperados));
@@ -84,43 +100,63 @@ public class MotorPropagacion {
             totalRecuperados += recuperados;
         }
 
-        // 2) Saltos entre ciudades por las rutas abiertas
+        // 2) Saltos entre ciudades por las rutas, según su flujo
         List<String> ciudadesNuevas = new ArrayList<>();
-        List<EstadoCiudad> recienInfectadas = new ArrayList<>();
-        for (EstadoCiudad origen : e.getCiudades()) {
-            if (origen.getInfectados() < UMBRAL_SALTO) continue;
-            if (Boolean.TRUE.equals(origen.getCerrada())) continue;
-            if (recienInfectadas.contains(origen)) continue;   // no salta el mismo día que llega
+        List<Contagio> contagios = new ArrayList<>();
+        Set<Integer> recienInfectadas = new HashSet<>();
+        for (Ruta ruta : e.getRutas()) {
+            for (int sentido = 0; sentido < 2; sentido++) {
+                int origenId = sentido == 0 ? ruta.getOrigenId() : ruta.getDestinoId();
+                int destinoId = ruta.otroExtremo(origenId);
+                EstadoCiudad origen = e.buscarCiudad(origenId);
+                EstadoCiudad destino = e.buscarCiudad(destinoId);
+                if (origen == null || destino == null) continue;
+                if (origen.getInfectados() < UMBRAL_SALTO || recienInfectadas.contains(origenId)) continue;
+                if (destino.getInfectados() > 0 || destino.getMuertos() > 0) continue;   // ya tocada
 
-            int origenId = origen.getCiudad().getId();
-            double proporcion = origen.getInfectados() / (double) origen.getCiudad().getPoblacion();
-            double probSalto = Math.min(PROB_SALTO_MAX, PROB_SALTO_BASE + proporcion);
-
-            for (int vecinoId : e.vecinosDe(origenId)) {
-                EstadoCiudad destino = e.buscarCiudad(vecinoId);
-                if (destino == null || !e.rutaAbierta(origenId, vecinoId)) continue;
-                if (Boolean.TRUE.equals(destino.getCerrada())) continue;
-                if (destino.getInfectados() > 0 || destino.getMuertos() > 0) continue; // ya tocada
+                double proporcion = origen.getInfectados() / (double) origen.getCiudad().getPoblacion();
+                double probSalto = Math.min(PROB_SALTO_MAX, PROB_SALTO_BASE + proporcion)
+                        * ruta.getFlujo() / 100.0
+                        * ruta.factorViaje()
+                        * mod.factorViajes();
 
                 if (random.nextDouble() < probSalto) {
-                    long llegan = Math.max(1, Math.round(origen.getInfectados() * 0.001));
+                    long llegan = Math.max(1, Math.round(origen.getInfectados() * 0.001 * ruta.getFlujo() / 100.0));
                     destino.setInfectados((int) llegan);
-                    recienInfectadas.add(destino);
+                    recienInfectadas.add(destinoId);
                     ciudadesNuevas.add(destino.getCiudad().getNombre());
+                    contagios.add(new Contagio(origenId, destinoId, ruta.getTipo()));
                     totalNuevos += llegan;
                 }
             }
         }
 
-        // 3) Nivel de contagio (0-100) para el mapa del frontend
+        // 3) Rebrotes: con una mutación latente, una ciudad que ya estaba limpia se vuelve a infectar
+        if (ef.isLatente()) {
+            for (EstadoCiudad ec : e.getCiudades()) {
+                boolean limpia = ec.getInfectados() == 0 && ec.getMuertos() + ec.getRecuperados() > 0;
+                if (limpia && EstadoJuego.sanos(ec) > 0 && random.nextDouble() < PROB_REBROTE) {
+                    ec.setInfectados(INFECTADOS_INICIALES);
+                    totalNuevos += INFECTADOS_INICIALES;
+                    eventos.add(RespuestaDelPais.evento(e.getPartida(), "rebrote",
+                            "Rebrote en " + ec.getCiudad().getNombre()
+                                    + ": la enfermedad latente despertó en una ciudad que ya estaba limpia."));
+                }
+            }
+        }
+
+        // 4) Ciudades arrasadas hoy (se quedaron sin sanos) y nivel de contagio (0-100) para el mapa
+        List<String> arrasadas = new ArrayList<>();
         for (EstadoCiudad ec : e.getCiudades()) {
-            long poblacion = ec.getCiudad().getPoblacion();
-            int nivel = (int) Math.min(100, (ec.getInfectados() + ec.getMuertos()) * 100L / poblacion);
-            ec.setNivelContagio(nivel);
+            if (conSanosAntes.contains(ec.getCiudad().getId()) && EstadoJuego.sanos(ec) == 0) {
+                arrasadas.add(ec.getCiudad().getNombre());
+            }
+            ec.setNivelContagio((int) Math.min(100, Math.round(EstadoJuego.porcentajeAfectado(ec))));
             ec.setActualizadoEn(ahora);
         }
 
-        return new Propagacion(totalNuevos, totalMuertes, totalRecuperados, ciudadesNuevas);
+        return new Propagacion(totalNuevos, totalMuertes, totalRecuperados, ciudadesNuevas, contagios,
+                arrasadas, eventos);
     }
 
     /** Pone los infectados iniciales en la ciudad que eligió el jugador. */
@@ -134,20 +170,22 @@ public class MotorPropagacion {
 
     // ---------- Auxiliares ----------
 
-    private double factorPropagacion(AgenteJuego agente, Ciudad c) {
+    private double factorPropagacion(AgenteJuego agente, Ciudad c, EfectosMutaciones ef) {
         int densidad = c.getDensidad() == null ? 0 : c.getDensidad();
+        int altitud = c.getAltitud();
+        if (ef.isIgnoraAltitud()) altitud = Math.min(altitud, 150);   // la montaña deja de frenarlo
         return agente.factorPropagacion(c.getClima(), c.getHumedad(), densidad,
-                c.getHigiene(), c.getSalud(), c.getAltitud());
+                c.getHigiene(), c.getSalud(), altitud);
     }
 
-    /** 1.0 = sin resistencia; baja con la resistencia base y las mutaciones de resistencia. */
-    static double factorResistencia(AgenteJuego agente, int mutResistencia) {
-        double f = 1.0 - agente.getResistenciaBase() / 200.0 - 0.05 * mutResistencia;
-        return Math.max(0.1, f);
+    /** 1.0 = sin resistencia; baja con la resistencia base del agente y con las mutaciones de resistencia. */
+    static double factorResistencia(AgenteJuego agente, EfectosMutaciones ef) {
+        double f = 1.0 - agente.getResistenciaBase() / 200.0 - ef.getResistencia();
+        return Math.max(0.3, f);
     }
 
     /**
-     * Redondea 2.3 a 2 (70%) o 3 (30%). Así una ciudad con 1 infectado y tasa 0.3
+     * Redondea 2.3 a 2 (70 %) o 3 (30 %). Así una ciudad con 1 infectado y tasa 0.3
      * no se queda congelada en 0 nuevos contagios para siempre.
      */
     private long redondeoAleatorio(double x) {

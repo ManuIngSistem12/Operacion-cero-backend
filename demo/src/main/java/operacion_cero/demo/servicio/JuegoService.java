@@ -7,6 +7,8 @@ import operacion_cero.demo.excepcion.ReglaJuegoException;
 import operacion_cero.demo.excepcion.SolicitudInvalidaException;
 import operacion_cero.demo.logica.EstadoJuego;
 import operacion_cero.demo.logica.GameLoop;
+import operacion_cero.demo.logica.MotorPropagacion;
+import operacion_cero.demo.logica.Ruta;
 import operacion_cero.demo.modelos.*;
 import operacion_cero.demo.repositorio.neo4j.CiudadNeo4jRepository;
 import operacion_cero.demo.repositorio.neo4j.MutacionNeo4jRepository;
@@ -115,7 +117,7 @@ public class JuegoService {
         }
 
         // 2) Motor: puntos iniciales y paciente cero (las rutas no hacen falta en el día 0)
-        EstadoJuego estado = new EstadoJuego(partida, GameLoop.crearAgente(agente.getTipo()), ciudades, Map.of());
+        EstadoJuego estado = new EstadoJuego(partida, GameLoop.crearAgente(agente.getTipo()), ciudades, List.of());
         gameLoop.iniciar(estado, req.ciudadId());
 
         // 3) Guardar el día 0
@@ -136,14 +138,16 @@ public class JuegoService {
     // =====================================================================
 
     /**
-     * Un turno completo. Al terminar se invalidan (después del commit) el estado, el mapa y las noticias
-     * de esta partida; y, si el país puso ciudades en cuarentena, los vecinos de esas ciudades.
+     * Un turno completo. Al terminar se invalidan (después del commit) el estado, el mapa, las noticias y
+     * el panel de mutaciones de esta partida (puede haber una mutación espontánea); y los vecinos de las
+     * ciudades cuyas rutas cambiaron de estado.
      */
     @Transactional
     @Caching(evict = {
             @CacheEvict(cacheNames = CacheConfig.PARTIDA, key = "#partidaId"),
             @CacheEvict(cacheNames = CacheConfig.MAPA, key = "#partidaId"),
-            @CacheEvict(cacheNames = CacheConfig.EVENTOS, key = "#partidaId")})
+            @CacheEvict(cacheNames = CacheConfig.EVENTOS, key = "#partidaId"),
+            @CacheEvict(cacheNames = CacheConfig.MUTACIONES, key = "#partidaId")})
     public DiaDto avanzarDia(Long partidaId) {
         Partida partida = buscarPartida(partidaId);
         Enfermedad enfermedad = buscarEnfermedad(partidaId);
@@ -163,13 +167,30 @@ public class JuegoService {
         eventoRepo.saveAll(resultado.eventos());
         guardarHistorial(estado, resultado.puntosGanados());
 
-        // Neo4j + Redis: las nuevas cuarentenas cierran rutas en el grafo y vuelven viejos esos vecinos
+        // Mutaciones espontáneas: se guardan igual que una compra (Postgres + Neo4j), pero sin costo
+        for (Mutacion m : resultado.mutacionesEspontaneas()) {
+            adquiridaRepo.save(new MutacionAdquirida(enfermedad, m, partida.getDia()));
+            mutacionNeo4j.registrarMutacion(partidaId, m.getId(), partida.getDia());
+        }
+
+        // Neo4j: cuarentenas internas nuevas
         for (EstadoCiudad ec : estado.getCiudades()) {
             int ciudadId = ec.getCiudad().getId();
             if (Boolean.TRUE.equals(ec.getCerrada()) && !cerradasAntes.contains(ciudadId)) {
                 ciudadNeo4j.registrarCuarentena(partidaId, ciudadId, partida.getDia());
-                cache.invalidarVecinos(partidaId, ciudadId, estado.vecinosDe(ciudadId));
             }
+        }
+
+        // Neo4j + Redis: rutas que el país restringió o reabrió hoy; sus vecinos en caché quedan viejos
+        for (Ruta ruta : resultado.rutasCambiadas()) {
+            ciudadNeo4j.guardarRuta(partidaId, ruta.getOrigenId(), ruta.getDestinoId(), ruta.getTipo(),
+                    ruta.getEstado().texto(), ruta.getFlujo(), partida.getDia());
+            cache.invalidarVecinos(partidaId, ruta.getOrigenId(), List.of(ruta.getDestinoId()));
+        }
+
+        // Neo4j: cadena de contagio (por qué ruta llegó la enfermedad a cada ciudad)
+        for (MotorPropagacion.Contagio c : resultado.contagios()) {
+            ciudadNeo4j.registrarContagio(partidaId, c.origenId(), c.destinoId(), c.tipoRuta(), partida.getDia());
         }
 
         log.info("Partida {}: día {} -> +{} infectados, +{} muertes, {} puntos, cura {}%, resultado {}",
@@ -202,7 +223,7 @@ public class JuegoService {
 
         // Para comprar, el motor solo necesita la partida (puntos) y las mutaciones que ya tiene.
         EstadoJuego estado = new EstadoJuego(partida, GameLoop.crearAgente(enfermedad.getAgente().getTipo()),
-                List.of(), Map.of());
+                List.of(), List.of());
         estado.getMutaciones().addAll(adquiridaRepo.findMutacionesDeEnfermedad(enfermedad.getId()));
 
         String motivo = gameLoop.motivoNoComprable(estado, mutacion);
@@ -229,29 +250,29 @@ public class JuegoService {
     /**
      * Arma el EstadoJuego que necesita el motor:
      *  - partida, ciudades (con su Ciudad) y mutaciones compradas -> PostgreSQL
-     *  - rutas y cuáles están cerradas                            -> Neo4j (a través de la caché "vecinos")
+     *  - rutas con su tipo, estado y flujo en la partida           -> Neo4j (a través de la caché "vecinos")
+     *  - catálogo de mutaciones del agente (mutación espontánea)  -> PostgreSQL
      *  - cura, alerta y puntos parciales                           -> columnas de partidas / historial_dias
      */
     private EstadoJuego cargarEstado(Partida partida, Enfermedad enfermedad) {
         Long partidaId = partida.getId();
         List<EstadoCiudad> ciudades = estadoRepo.findByPartidaConCiudad(partidaId);
 
-        Map<Integer, Set<Integer>> rutas = new HashMap<>();
-        List<int[]> rutasCerradas = new ArrayList<>();
+        List<Ruta> rutas = new ArrayList<>();
         for (EstadoCiudad ec : ciudades) {
             int ciudadId = ec.getCiudad().getId();
-            Set<Integer> vecinos = new HashSet<>();
             for (VecinoDto v : grafo.vecinos(partidaId, ciudadId).vecinos()) {   // caché "vecinos"
-                vecinos.add(v.ciudadId());
-                if ("cerrada".equals(v.estado())) rutasCerradas.add(new int[]{ciudadId, v.ciudadId()});
+                // Cada ruta está guardada en los dos sentidos: se toma una sola vez
+                if (ciudadId < v.ciudadId()) {
+                    rutas.add(new Ruta(ciudadId, v.ciudadId(), v.tipoRuta(), Ruta.Estado.desde(v.estado())));
+                }
             }
-            rutas.put(ciudadId, vecinos);
         }
 
         EstadoJuego estado = new EstadoJuego(partida, GameLoop.crearAgente(enfermedad.getAgente().getTipo()),
                 ciudades, rutas);
-        for (int[] r : rutasCerradas) estado.cerrarRuta(r[0], r[1]);
         estado.getMutaciones().addAll(adquiridaRepo.findMutacionesDeEnfermedad(enfermedad.getId()));
+        estado.getCatalogoMutaciones().addAll(mutacionRepo.findByAgenteId(enfermedad.getAgente().getId()));
         estado.setProgresoCura(partida.getProgresoCura());
         estado.setNivelAlerta(partida.getNivelAlerta());
         estado.setPuntosParciales(historialDiaRepo.findFirstByPartidaIdOrderByDiaDesc(partidaId)
