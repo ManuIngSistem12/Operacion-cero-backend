@@ -46,7 +46,7 @@ class GameLoopTest {
     };
 
     private EstadoJuego nuevaPartida(AgenteJuego agente) {
-        Partida p = new Partida(1L, "test", "activa", 0, 0, null, LocalDateTime.now(), null);
+        Partida p = new Partida(1L, "test", "activa", 0, 0, null, LocalDateTime.now(), null, 0.0, 0);
         List<EstadoCiudad> estados = new ArrayList<>();
         for (int i = 0; i < CIUDADES.length; i++) {
             Object[] d = CIUDADES[i];
