@@ -11,6 +11,6 @@ import java.io.Serializable;
 @AllArgsConstructor
 public class EstadoCiudadId implements Serializable {
 
-    private Long partidaId;
-    private Integer ciudadId;
+    private Long partida;
+    private Integer ciudad;
 }
