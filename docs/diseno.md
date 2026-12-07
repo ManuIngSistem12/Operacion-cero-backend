@@ -120,8 +120,10 @@ Cada día:
    - Invierte más en la cura (avanza más rápido).
    - Agrega entradas a `eventos_partida`.
 5. **Verifica victoria/derrota:**
-   - Victoria: nadie sano en ninguna ciudad.
-   - Derrota: cura al 100 %.
+   - **Victoria:** mueren al menos el 80 % de los habitantes del país.
+   - **Derrota 1:** el país completa la cura al 100 %.
+   - **Derrota 2:** la enfermedad se extingue (no quedan infectados ni activos en ninguna ciudad).
+   - **Derrota 3:** pasan 365 días sin ganar.
 
 ## 5. Interfaz y flujo
 

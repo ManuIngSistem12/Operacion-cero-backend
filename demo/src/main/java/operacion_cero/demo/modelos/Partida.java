@@ -39,5 +39,11 @@ public class Partida {
     private LocalDateTime creadaEn;
 
     @Column(name = "pt_finalizada_en")
-    private LocalDateTime finalizadaEn;  // puede ser null si aún no termina
+    private LocalDateTime finalizadaEn;
+
+    @Column(name = "pt_progreso_cura", nullable = false)
+    private Double progresoCura;        // 0.0 a 100.0
+
+    @Column(name = "pt_nivel_alerta", nullable = false)
+    private Integer nivelAlerta;        // 0 (normal) - 3 (emergencia)
 }

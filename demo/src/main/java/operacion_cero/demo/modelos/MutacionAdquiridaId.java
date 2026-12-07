@@ -12,6 +12,6 @@ import java.util.UUID;
 @AllArgsConstructor
 public class MutacionAdquiridaId implements Serializable {
 
-    private UUID enfermedadId;
-    private Integer mutacionId;
+    private UUID enfermedad;
+    private Integer mutacion;
 }
