@@ -1,0 +1,6 @@
+# IntelliJ IDEA (configuración personal de cada integrante)
+.idea/
+*.iml
+
+# Archivo creado por accidente fuera de .git/
+FETCH_HEAD
