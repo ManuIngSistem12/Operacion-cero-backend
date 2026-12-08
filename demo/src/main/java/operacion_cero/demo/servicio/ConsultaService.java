@@ -5,6 +5,7 @@ import operacion_cero.demo.dto.*;
 import operacion_cero.demo.excepcion.NoEncontradoException;
 import operacion_cero.demo.logica.GameLoop;
 import operacion_cero.demo.modelos.*;
+import operacion_cero.demo.repositorio.neo4j.CiudadNeo4jRepository;
 import operacion_cero.demo.repositorio.neo4j.MutacionNeo4jRepository;
 import operacion_cero.demo.repositorio.postgres.*;
 import org.slf4j.Logger;
@@ -36,13 +37,15 @@ public class ConsultaService {
     private final HistorialDiaRepository historialDiaRepo;
     private final HistorialCiudadRepository historialCiudadRepo;
     private final MutacionNeo4jRepository mutacionNeo4j;
+    private final CiudadNeo4jRepository ciudadNeo4j;
     private final GrafoService grafo;
 
     public ConsultaService(PartidaRepository partidaRepo, EnfermedadRepository enfermedadRepo,
                            EstadoCiudadRepository estadoRepo, EventoPartidaRepository eventoRepo,
                            CiudadRepository ciudadRepo, AgenteRepository agenteRepo,
                            HistorialDiaRepository historialDiaRepo, HistorialCiudadRepository historialCiudadRepo,
-                           MutacionNeo4jRepository mutacionNeo4j, GrafoService grafo) {
+                           MutacionNeo4jRepository mutacionNeo4j, CiudadNeo4jRepository ciudadNeo4j,
+                           GrafoService grafo) {
         this.partidaRepo = partidaRepo;
         this.enfermedadRepo = enfermedadRepo;
         this.estadoRepo = estadoRepo;
@@ -52,6 +55,7 @@ public class ConsultaService {
         this.historialDiaRepo = historialDiaRepo;
         this.historialCiudadRepo = historialCiudadRepo;
         this.mutacionNeo4j = mutacionNeo4j;
+        this.ciudadNeo4j = ciudadNeo4j;
         this.grafo = grafo;
     }
 
@@ -131,16 +135,36 @@ public class ConsultaService {
 
     // ===================== Sin caché =====================
 
-    /** Menú de historial: todas las partidas, de la más reciente a la más antigua. */
+    /**
+     * Menú de historial: todas las partidas, de la más reciente a la más antigua, con su resultado y sus
+     * muertos (para el ranking). Son 3 consultas en total, sin importar cuántas partidas haya:
+     * partidas + muertos (GROUP BY) + eventos de fin.
+     */
     public List<PartidaResumenDto> partidas() {
+        Map<Long, Long> muertos = new HashMap<>();
+        for (EstadoCiudadRepository.MuertosPorPartida fila : estadoRepo.muertosPorPartida()) {
+            muertos.put(fila.getPartidaId(), fila.getMuertos());
+        }
+        Map<Long, String> finales = new HashMap<>();
+        for (EventoPartidaRepository.FinDePartida fila : eventoRepo.findFinales(TIPOS_FIN)) {
+            finales.put(fila.getPartidaId(), fila.getTipo());
+        }
+
         return enfermedadRepo.findTodasConPartida().stream()
                 .map(e -> {
                     Partida p = e.getPartida();
                     return new PartidaResumenDto(p.getId(), p.getNombre(), p.getJugador().getNombre(),
-                            e.getAgente().getTipo(), p.getEstado(), p.getDia(), p.getPuntos(), p.getProgresoCura(),
+                            e.getAgente().getTipo(), p.getEstado(), resultado(p.getEstado(), finales.get(p.getId())),
+                            p.getDia(), p.getPuntos(), p.getProgresoCura(), muertos.getOrDefault(p.getId(), 0L),
                             p.getCreadaEn(), p.getFinalizadaEn());
                 })
                 .toList();
+    }
+
+    /** Cadena de contagio de la partida (Neo4j): por qué ruta y en qué día llegó la enfermedad a cada ciudad. */
+    public List<ContagioDto> contagios(Long partidaId) {
+        partida(partidaId);
+        return ciudadNeo4j.contagios(partidaId);
     }
 
     /** Evolución de la enfermedad en el grafo: mutaciones en el orden en que se compraron. */
@@ -214,8 +238,14 @@ public class ConsultaService {
     /** "en_curso", "victoria" o "derrota". El motor deja el resultado como un evento del último día. */
     private String resultado(Partida p) {
         if (!"finalizada".equals(p.getEstado())) return GameLoop.EN_CURSO;
-        return eventoRepo.findFirstByPartidaIdAndTipoInOrderByIdDesc(p.getId(), TIPOS_FIN)
+        return resultado(p.getEstado(), eventoRepo.findFirstByPartidaIdAndTipoInOrderByIdDesc(p.getId(), TIPOS_FIN)
                 .map(EventoPartida::getTipo)
-                .orElse("finalizada");
+                .orElse(null));
+    }
+
+    /** La misma regla, cuando el evento de fin ya se consultó (null si la partida no tiene). */
+    private static String resultado(String estadoPartida, String tipoEventoFin) {
+        if (!"finalizada".equals(estadoPartida)) return GameLoop.EN_CURSO;
+        return tipoEventoFin != null ? tipoEventoFin : "finalizada";
     }
 }

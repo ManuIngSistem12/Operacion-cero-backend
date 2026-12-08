@@ -1,5 +1,6 @@
 package operacion_cero.demo.repositorio.neo4j;
 
+import operacion_cero.demo.dto.ContagioDto;
 import operacion_cero.demo.dto.VecinoDto;
 import org.springframework.data.neo4j.core.Neo4jClient;
 import org.springframework.stereotype.Repository;
@@ -85,6 +86,40 @@ public class CiudadNeo4jRepository {
                 .bind(tipoRuta).to("ruta")
                 .bind(dia).to("dia")
                 .run();
+    }
+
+    /**
+     * Índice sobre la propiedad partidaId de CONTAGIO_A, porque estas relaciones se acumulan partida tras
+     * partida. Neo4j decide por costo si lo usa: con pocas partidas prefiere recorrer las 20 ciudades
+     * (se ve con EXPLAIN); cuando hay muchas, el índice evita revisar los contagios de todas.
+     */
+    public void crearIndices() {
+        neo4j.query("""
+                CREATE INDEX contagio_partida IF NOT EXISTS
+                FOR ()-[c:CONTAGIO_A]-() ON (c.partidaId)
+                """).run();
+    }
+
+    /** Cadena de contagio de una partida, en el orden en que la enfermedad fue saltando. */
+    public List<ContagioDto> contagios(long partidaId) {
+        String cypher = """
+                MATCH (o:Ciudad)-[c:CONTAGIO_A]->(d:Ciudad)
+                WHERE c.partidaId = $partidaId
+                RETURN c.dia AS dia, o.id AS origenId, o.nombre AS origenNombre,
+                       d.id AS destinoId, d.nombre AS destinoNombre, c.ruta AS tipoRuta
+                ORDER BY dia, origenId, destinoId
+                """;
+        return new ArrayList<>(neo4j.query(cypher)
+                .bind(partidaId).to("partidaId")
+                .fetchAs(ContagioDto.class)
+                .mappedBy((tipos, fila) -> new ContagioDto(
+                        fila.get("dia").asInt(),
+                        fila.get("origenId").asInt(),
+                        fila.get("origenNombre").asString(),
+                        fila.get("destinoId").asInt(),
+                        fila.get("destinoNombre").asString(),
+                        fila.get("tipoRuta").asString()))
+                .all());
     }
 
     /** El país pone una ciudad en cuarentena interna (no cierra sus rutas: eso lo hace RESTRINGE). */

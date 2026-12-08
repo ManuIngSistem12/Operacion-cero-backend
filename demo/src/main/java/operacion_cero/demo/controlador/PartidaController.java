@@ -106,4 +106,10 @@ public class PartidaController {
     public EvolucionDto evolucion(@PathVariable Long id) {
         return consultas.evolucion(id);
     }
+
+    /** Cadena de contagio según el grafo de Neo4j: de qué ciudad a cuál saltó, por qué ruta y qué día. */
+    @GetMapping("/{id}/contagios")
+    public List<ContagioDto> contagios(@PathVariable Long id) {
+        return consultas.contagios(id);
+    }
 }
