@@ -152,17 +152,17 @@ Cada día ocurre:
    - Niveles: `normal` → `vigilancia` → `alerta` → `emergencia`.
    - **Medidas específicas por agente** (a partir de `alerta`): tapabocas y vacunación (virus), cloración y antibióticos (bacteria), desinfección y antifúngicos (hongo), fumigación (parásito). Reducen el contagio un 25 % y las mutaciones de resistencia apropiadas (21 y 54) las anulan.
    - **Cura:** avanza según el nivel de alerta, la resistencia del agente, las mutaciones adquiridas y las muertes, con un componente de azar. En un 5 % de los días la cura retrocede por un ensayo fallido.
+   - **Recuperación:** nadie se recupera mientras la cura no esté al 100 %. Antes de eso los infectados solo pueden seguir enfermos o morir.
    - **Cuarentena interna:** cuando una ciudad está muy golpeada, el contagio dentro de ella baja a la mitad. No cierra sus rutas. En un 10 % de los días la ciudad desobedece la cuarentena.
    - **Cierre gradual de rutas:** cada ruta pasa por `abierta` (flujo 100 %) → `restringida` (30 %) → `casi cerrada` (10 %), un paso por día. Primero vuelos y puertos (vigilancia), luego TGV (alerta) y al final autopistas (solo emergencia, y casi nunca casi cerradas). Una restricción falla un 30 % de las veces y una ruta se reabre por presión económica un 6 % de los días. París y las ciudades con salud 5 reaccionan antes; las de menos de 200.000 habitantes, después.
    - **Eventos aleatorios** que alteran la partida: vacaciones, partido en París, ola de frío, ola de calor y huelga de transporte. Todos se registran en `eventos_partida` con día, tipo, descripción y cifras.
 5. **Verifica victoria/derrota:**
-   - **Victoria 1:** no queda nadie sano en Francia (los recuperados no cuentan como sanos).
-   - **Victoria 2:** mueren al menos el 80 % de los habitantes del país.
+   - **Victoria:** muere al menos el 80 % de la población **total** de Francia. No basta con que no quede nadie sano: mientras los infectados sigan vivos, la cura todavía los puede salvar, así que Francia no ha caído.
    - **Derrota 1:** el país completa la cura al 100 %.
    - **Derrota 2:** la enfermedad se extingue (no quedan infectados ni rastros activos en ninguna ciudad).
    - **Derrota 3:** pasan 365 días sin ganar.
 
-**Balance probado:** en 10 partidas simuladas por agente, jugando bien se gana 6/10 con virus, 9/10 con bacteria, 9/10 con hongo y 8/10 con parásito. Sin comprar mutaciones se pierde siempre (0/10). Lo verifican los tests `comprandoBienSePuedeGanar` y `sinComprarNadaSePierde` en `GameLoopTest`.
+**Balance probado:** la velocidad de la cura depende del agente (virus ×1,395, bacteria ×4,68, hongo ×3,385, parásito ×5,20 sobre `VELOCIDAD_CURA`; constante `CURA_POR_AGENTE` en `RespuestaDelPais`). Cada agente se propaga y mata a su ritmo, así que cada uno necesita un valor distinto. Se calibraron simulando 300 partidas por agente **con los datos reales** (las 20 ciudades y las 60 mutaciones de PostgreSQL y las 94 rutas de Neo4j), para que **jugando bien cada agente gane alrededor del 60 % de las veces (6 de cada 10)**. Sin comprar mutaciones se pierde siempre. Lo verifican los tests `cadaAgenteGanaCercaDel60PorCiento` (100 partidas por agente; debe dar entre 50 y 70 %), `comprandoBienSePuedeGanar` y `sinComprarNadaSePierde` en `GameLoopTest`.
 
 ## 5. Interfaz y flujo
 
