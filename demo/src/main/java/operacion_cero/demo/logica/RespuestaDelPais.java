@@ -32,7 +32,15 @@ public class RespuestaDelPais {
     // Gravedad = % afectado + 10 x % muertos. Umbrales para vigilancia, alerta y emergencia.
     static final double[] UMBRALES_ALERTA = {0.5, 4.0, 20.0};
     static final long   MUERTES_PARA_DETECTAR = 300;
-    static final double VELOCIDAD_CURA      = 0.45;  // % de cura por día y por nivel de alerta (promedio)
+    static final double VELOCIDAD_CURA      = 0.5;  // % de cura por día y por nivel de alerta (promedio)
+    /**
+     * Qué tan rápido investiga Francia la cura de cada agente (multiplica VELOCIDAD_CURA).
+     * Calibrado simulando 300 partidas por agente con los datos reales del mapa, para que jugando
+     * bien se gane ~60 % de las veces. Cada agente se propaga y mata a su ritmo, por eso cada uno
+     * necesita un valor distinto (ver GameLoopTest.cadaAgenteGanaCercaDel60PorCiento).
+     */
+    static final Map<String, Double> CURA_POR_AGENTE = Map.of(
+            "virus", 1.395, "bacteria", 4.68, "hongo", 3.385, "parasito", 5.20);
     static final double PROB_RETROCESO_CURA = 0.05;
     static final double RETROCESO_CURA      = 2.0;
     static final double REDUCCION_MEDIDA    = 0.25;  // la medida sanitaria quita un 25 % del contagio
@@ -205,6 +213,7 @@ public class RespuestaDelPais {
 
         double pctMuertos = e.totalMuertos() * 100.0 / e.poblacionTotal();
         double avance = VELOCIDAD_CURA * e.getNivelAlerta()
+                * CURA_POR_AGENTE.getOrDefault(e.getAgente().getTipo(), 1.0)
                 * MotorPropagacion.factorResistencia(e.getAgente(), ef)   // agentes resistentes cuestan más
                 * ef.getCura()                                               // mutaciones que frenan la cura
                 * (1 + Math.min(1.0, pctMuertos / 10))                       // más muertes, más inversión

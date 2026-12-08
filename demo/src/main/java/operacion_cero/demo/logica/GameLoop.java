@@ -25,7 +25,7 @@ import java.util.Random;
 public class GameLoop {
 
     // --- Condiciones de fin (ajustar aquí) ---
-    static final double PORCENTAJE_VICTORIA = 80.0;  // también se gana si muere el 80 % de Francia
+    static final double PORCENTAJE_VICTORIA = 80.0;  // se gana cuando muere el 80 % de la población total de Francia
     static final int    MAX_DIAS            = 365;
     // Probabilidad diaria de mutación espontánea = velocidadMutacion / 100 x este valor
     // (virus 90 -> 4,5 % al día; hongo 30 -> 1,5 % al día)
@@ -155,13 +155,13 @@ public class GameLoop {
     }
 
     /**
-     * Victoria (PDF): no queda nadie sano en Francia (los recuperados no cuentan como sanos),
-     * o muere el 80 % de la población.
+     * Victoria: muere el 80 % de la población TOTAL de Francia. No basta con que todos estén
+     * infectados: mientras vivan, la cura todavía los puede salvar.
      * Derrota: la cura llega al 100 %, la enfermedad se extingue o pasan 365 días.
      */
     String revisarFin(EstadoJuego e) {
         double pctMuertos = e.totalMuertos() * 100.0 / e.poblacionTotal();
-        if (e.totalSanos() == 0 || pctMuertos >= PORCENTAJE_VICTORIA) return VICTORIA;
+        if (pctMuertos >= PORCENTAJE_VICTORIA) return VICTORIA;
         if (e.getProgresoCura() >= 100) return DERROTA;
         if (e.totalInfectados() == 0) return DERROTA;
         if (e.getPartida().getDia() >= MAX_DIAS) return DERROTA;
@@ -169,9 +169,7 @@ public class GameLoop {
     }
 
     private String motivoVictoria(EstadoJuego e) {
-        String porque = e.totalSanos() == 0
-                ? "no queda nadie sano en el país"
-                : "murió el " + RespuestaDelPais.pct(e.totalMuertos() * 100.0 / e.poblacionTotal()) + " % de la población";
+        String porque = "murió el " + RespuestaDelPais.pct(e.totalMuertos() * 100.0 / e.poblacionTotal()) + " % de la población";
         return "Francia ha caído: " + porque + ". ¡Victoria en el día " + e.getPartida().getDia() + "!";
     }
 
