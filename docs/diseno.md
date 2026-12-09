@@ -1,4 +1,4 @@
-# Country Chaos — Documento de diseño
+# Operación Cero — Documento de diseño
 
 **Materia:** Bases de Datos II
 **Profesor:** Simón Gaviria Orrego
@@ -88,13 +88,13 @@ Seis cachés activas, todas con TTL y con estrategia de invalidación explícita
 | Caché | Clave en Redis | Qué guarda | TTL | Se invalida cuando… |
 |---|---|---|---|---|
 | `arbol` | `arbol::<tipoAgente>` | Árbol de mutaciones de un agente | 30 min | Nunca (no cambia durante el juego) |
-| `vecinos` | `vecinos::<partidaId>:<ciudadId>` | Rutas de una ciudad en una partida | 10 min | El país pone en cuarentena esa ciudad o un vecino |
+| `vecinos` | `vecinos::<partidaId>:<ciudadId>` | Rutas de una ciudad en una partida | 10 min | El país restringe o reabre una ruta de esa ciudad |
 | `mutaciones` | `mutaciones::<partidaId>` | Panel de mutaciones (sin puntos) | 10 min | Se compra una mutación |
 | `partida` | `partida::<partidaId>` | Estado completo de la partida | 60 s | Se avanza un día o se compra una mutación |
 | `mapa` | `mapa::<partidaId>` | Las 20 ciudades con sus cifras | 60 s | Se avanza un día |
 | `eventos` | `eventos::<partidaId>` | Últimas noticias del país | 60 s | Se avanza un día |
 
-Las invalidaciones de `partida`, `mapa`, `eventos` y `mutaciones` son **declarativas** (`@CacheEvict`). La de `vecinos` se calcula en `JuegoService.avanzarDia`: solo se borran las claves de la ciudad que entró en cuarentena y las de sus vecinos. Todas se aplican **después del commit** de PostgreSQL. Los contadores de aciertos/fallos se exponen por `GET /api/cache/estadisticas`.
+Las invalidaciones de `partida`, `mapa`, `eventos` y `mutaciones` son **declarativas** (`@CacheEvict`). La de `vecinos` se calcula en `JuegoService.avanzarDia`: solo se borran las claves de las dos ciudades de cada ruta que cambió de estado ese día. Todas se aplican **después del commit** de PostgreSQL. Los contadores de aciertos/fallos se exponen por `GET /api/cache/estadisticas`.
 
 **Justificación:** Redis guarda solo lo costoso que se consulta muchas veces seguidas. No se usa como almacén de verdad; cada caché tiene un TTL corto o una invalidación clara.
 
