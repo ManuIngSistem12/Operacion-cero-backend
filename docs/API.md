@@ -1,4 +1,4 @@
-# Country Chaos — API REST del backend
+# Operación Cero — API REST del backend
 
 Base: `http://localhost:8080/api` · JSON en camelCase · CORS habilitado para `http://localhost:4200`.
 

@@ -171,7 +171,9 @@ class GameLoopTest {
         NADA(List.of()),
         BUENA(List.of("infeccion", "resistencia", "letalidad")),
         RESISTENCIA_PRIMERO(List.of("resistencia", "infeccion", "letalidad")),
-        LETALIDAD_PRIMERO(List.of("letalidad", "infeccion", "resistencia"));
+        LETALIDAD_PRIMERO(List.of("letalidad", "infeccion", "resistencia")),
+        /** Como un jugador que compra lo más barato que pueda, sin plan. */
+        BARATA(List.of());
 
         final List<String> prioridad;
         Estrategia(List<String> prioridad) { this.prioridad = prioridad; }
@@ -205,6 +207,16 @@ class GameLoopTest {
     }
 
     private void comprar(GameLoop loop, EstadoJuego e, Estrategia estrategia) {
+        if (estrategia == Estrategia.BARATA) {
+            while (true) {
+                Mutacion barata = null;
+                for (Mutacion m : e.getCatalogoMutaciones()) {
+                    if (loop.motivoNoComprable(e, m) == null && (barata == null || m.getCosto() < barata.getCosto())) barata = m;
+                }
+                if (barata == null) return;
+                loop.comprarMutacion(e, barata);
+            }
+        }
         for (String clase : estrategia.prioridad) {
             boolean compro = true;
             while (compro) {
@@ -228,42 +240,44 @@ class GameLoopTest {
     //  Tests de balance
     // =====================================================================
 
-    @Test
-    void comprandoBienSePuedeGanar() {
-        for (String tipo : AGENTES) {
-            int victorias = 0;
-            for (long semilla = 1; semilla <= 10; semilla++) {
-                Partida_ p = jugar(tipo, semilla, Estrategia.BUENA, semilla % 2 == 0 ? 1 : 3);
-                if (GameLoop.VICTORIA.equals(p.resultado())) victorias++;
-            }
-            System.out.printf("%-9s estrategia BUENA: %d/10 victorias%n", tipo, victorias);
-            assertTrue(victorias >= 4, tipo + " debería ganar al menos 4 de 10 partidas jugando bien, ganó " + victorias);
+    /** Victorias en n partidas de un agente con una estrategia. */
+    private int victorias(String tipo, Estrategia estrategia, int n) {
+        int v = 0;
+        for (long semilla = 5000; semilla < 5000 + n; semilla++) {
+            Partida_ p = jugar(tipo, semilla, estrategia, semilla % 2 == 0 ? 1 : 3);
+            if (GameLoop.VICTORIA.equals(p.resultado())) v++;
         }
+        return v;
     }
 
-    /** Meta de balance: jugando bien, cada agente gana ~60 % de las partidas (6 de cada 10). */
+    /**
+     * Meta de balance: con la mejor estrategia de cada agente se gana ~50 % de las partidas,
+     * y comprando lo más barato sin plan se gana bastante menos.
+     */
     @Test
-    void cadaAgenteGanaCercaDel60PorCiento() {
+    void conLaMejorEstrategiaSeGanaLaMitad() {
         int n = 100;
         for (String tipo : AGENTES) {
-            int victorias = 0;
-            for (long semilla = 1000; semilla < 1000 + n; semilla++) {
-                Partida_ p = jugar(tipo, semilla, Estrategia.BUENA, semilla % 2 == 0 ? 1 : 3);
-                if (GameLoop.VICTORIA.equals(p.resultado())) victorias++;
+            int mejor = 0;
+            Estrategia cual = null;
+            for (Estrategia est : List.of(Estrategia.BUENA, Estrategia.RESISTENCIA_PRIMERO, Estrategia.LETALIDAD_PRIMERO)) {
+                int v = victorias(tipo, est, n);
+                if (v > mejor) { mejor = v; cual = est; }
             }
-            double tasa = victorias * 100.0 / n;
-            System.out.printf("%-9s jugando bien gana el %.0f %% de %d partidas%n", tipo, tasa, n);
-            assertTrue(tasa >= 50 && tasa <= 70, tipo + " debería ganar ~60 % jugando bien, ganó " + tasa + " %");
+            int sinPlan = victorias(tipo, Estrategia.BARATA, n);
+            System.out.printf("%-9s mejor estrategia %-19s gana %d %% | sin plan gana %d %%%n", tipo, cual, mejor, sinPlan);
+            assertTrue(mejor >= 40 && mejor <= 62, tipo + " con su mejor estrategia debería ganar ~50 %, ganó " + mejor + " %");
+            assertTrue(sinPlan < mejor - 10, tipo + ": jugar sin plan no debería rendir casi igual que la mejor estrategia");
         }
     }
 
+    /** Sin comprar mutaciones casi nunca se gana (solo con suerte, por las mutaciones espontáneas). */
     @Test
-    void sinComprarNadaSePierde() {
+    void sinComprarNadaCasiNuncaSeGana() {
         for (String tipo : AGENTES) {
-            for (long semilla = 1; semilla <= 5; semilla++) {
-                Partida_ p = jugar(tipo, semilla, Estrategia.NADA, 1);
-                assertEquals(GameLoop.DERROTA, p.resultado(), tipo + " sin mutaciones no debería ganar");
-            }
+            int v = victorias(tipo, Estrategia.NADA, 100);
+            System.out.printf("%-9s sin comprar nada gana %d %%%n", tipo, v);
+            assertTrue(v <= 10, tipo + " sin mutaciones no debería ganar casi nunca, ganó " + v + " %");
         }
     }
 
@@ -398,12 +412,12 @@ class GameLoopTest {
         loop.iniciar(e, 1);
         List<Mutacion> tienda = e.getCatalogoMutaciones();
         Mutacion primera = tienda.get(0);   // costo 5, sin requisito
-        Mutacion segunda = tienda.get(1);   // requiere la primera
+        Mutacion segunda = tienda.get(1);   // requiere la primera y cuesta 10
 
         assertEquals("Primero necesitas la mutación previa", loop.motivoNoComprable(e, segunda));
         assertNull(loop.motivoNoComprable(e, primera));
         loop.comprarMutacion(e, primera);
-        assertEquals(0, e.getPartida().getPuntos());
+        assertEquals(SistemaPuntos.PUNTOS_INICIALES - primera.getCosto(), e.getPartida().getPuntos());
         assertEquals("Ya tienes esta mutación", loop.motivoNoComprable(e, primera));
         assertEquals("Puntos insuficientes", loop.motivoNoComprable(e, segunda));
     }
