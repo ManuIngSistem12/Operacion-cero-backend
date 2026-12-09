@@ -35,12 +35,12 @@ public class RespuestaDelPais {
     static final double VELOCIDAD_CURA      = 0.5;  // % de cura por día y por nivel de alerta (promedio)
     /**
      * Qué tan rápido investiga Francia la cura de cada agente (multiplica VELOCIDAD_CURA).
-     * Calibrado simulando 300 partidas por agente con los datos reales del mapa, para que jugando
-     * bien se gane ~60 % de las veces. Cada agente se propaga y mata a su ritmo, por eso cada uno
-     * necesita un valor distinto (ver GameLoopTest.cadaAgenteGanaCercaDel60PorCiento).
+     * Calibrado simulando partidas con los datos reales del mapa, para que con la mejor estrategia
+     * de cada agente se gane ~50 % de las veces y comprando sin plan mucho menos
+     * (ver GameLoopTest.conLaMejorEstrategiaSeGanaLaMitad).
      */
     static final Map<String, Double> CURA_POR_AGENTE = Map.of(
-            "virus", 1.395, "bacteria", 4.68, "hongo", 3.385, "parasito", 5.20);
+            "virus", 1.02, "bacteria", 1.729, "hongo", 1.261, "parasito", 1.642);
     static final double PROB_RETROCESO_CURA = 0.05;
     static final double RETROCESO_CURA      = 2.0;
     static final double REDUCCION_MEDIDA    = 0.25;  // la medida sanitaria quita un 25 % del contagio
