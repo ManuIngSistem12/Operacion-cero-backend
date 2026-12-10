@@ -21,8 +21,7 @@ public class MotorPropagacion {
     // --- Balance (ajustar aquí) ---
     static final double ESCALA_CONTAGIO     = 0.6;   // fracción máx. de contagios por infectado y día
     static final double ESCALA_LETALIDAD    = 0.06;  // fracción máx. de infectados que mueren por día
-    static final double RECUPERACION_BASE   = 0.01;  // se recupera 1 % de infectados al día sin cura
-    static final double RECUPERACION_CURA   = 0.06;  // extra cuando la cura está al 100 %
+    static final double RECUPERACION_CURA   = 0.07;  // % de infectados que se cura al día, SOLO con la cura al 100 %
     static final double FACTOR_CUARENTENA   = 0.5;   // una ciudad en cuarentena contagia a la mitad
     static final int    UMBRAL_SALTO        = 50;    // infectados mínimos para saltar a otra ciudad
     static final double PROB_SALTO_BASE     = 0.2;   // probabilidad de salto por ruta abierta y día
@@ -86,9 +85,10 @@ public class MotorPropagacion {
                     * ef.getLetalidad();
             long muertes = Math.min(infectados, redondeoAleatorio(infectados * tasaMuerte));
 
-            // Recuperados: crece con la cura, la resistencia del agente lo frena
-            double tasaRecuperacion = (RECUPERACION_BASE + RECUPERACION_CURA * e.getProgresoCura() / 100.0)
-                    * factorResistencia(agente, ef);
+            // Recuperados: nadie se cura hasta que la cura esté al 100 %; la resistencia del agente lo frena
+            double tasaRecuperacion = e.getProgresoCura() >= 100
+                    ? RECUPERACION_CURA * factorResistencia(agente, ef)
+                    : 0.0;
             long recuperados = Math.min(infectados - muertes, redondeoAleatorio(infectados * tasaRecuperacion));
 
             ec.setInfectados((int) (infectados + nuevos - muertes - recuperados));

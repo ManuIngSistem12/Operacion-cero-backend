@@ -1,0 +1,97 @@
+Toda la red de ciudades (la condición c.id < v.id evita dibujar cada conexión dos veces):
+
+cypher:
+
+MATCH (c:Ciudad)-[r:AUTOROUTE|TGV|VUELO|MARITIMO]->(v:Ciudad)
+WHERE c.id < v.id
+RETURN c, r, v;
+
+======================================================================================================
+
+Vecinos de París:
+
+cypher:
+
+MATCH p = (:Ciudad {id: 1})-[:AUTOROUTE|TGV|VUELO|MARITIMO]->(:Ciudad)
+RETURN p;
+
+======================================================================================================
+
+Árbol de mutaciones del virus (cambia id: 1 por 2, 3 o 4 para bacteria, hongo o parásito):
+
+cypher:
+
+MATCH (a:Agente {id: 1})<-[:APLICA_A]-(m:Mutacion)
+OPTIONAL MATCH (m)-[r:REQUIERE]->(p:Mutacion)
+RETURN a, m, r, p;
+
+======================================================================================================
+
+Cadena de prerrequisitos de "Fallo multi-órgano":
+
+cypher:
+
+MATCH p = (:Mutacion {id: 15})-[:REQUIERE*]->(:Mutacion)
+RETURN p;
+
+======================================================================================================
+
+Ruta más corta de Clermont-Ferrand a Niza:
+
+cypher:
+
+MATCH (a:Ciudad {id: 20}), (b:Ciudad {id: 5})
+MATCH p = shortestPath((a)-[:AUTOROUTE|TGV|VUELO|MARITIMO*..10]->(b))
+RETURN p;
+
+======================================================================================================
+
+Alcance de París a 2 saltos (un camino por ciudad, para que no se llene de líneas):
+
+cypher:
+
+MATCH (c:Ciudad {id: 1}), (v:Ciudad)
+WHERE v <> c
+MATCH p = shortestPath((c)-[:AUTOROUTE|TGV|VUELO|MARITIMO*..2]->(v))
+RETURN p;
+======================================================================================================
+
+Mutaciones que puede comprar la enfermedad de la partida 7 (las de su agente, que no tiene y cuyo requisito ya tiene):
+
+cypher:
+
+MATCH (e:Enfermedad {partidaId: 7})-[:ES_DE_TIPO]->(a:Agente)<-[:APLICA_A]-(m:Mutacion)
+WHERE NOT (e)-[:ADQUIRIO]->(m)
+  AND ( NOT (m)-[:REQUIERE]->() OR (m)-[:REQUIERE]->(:Mutacion)<-[:ADQUIRIO]-(e) )
+RETURN m.nombre, m.clase, m.costo, m.efecto
+ORDER BY m.clase, m.costo;
+
+======================================================================================================
+
+Evolución de la enfermedad de la partida 7 (qué compró, en qué orden y en qué día):
+
+cypher:
+
+MATCH p = (e:Enfermedad {partidaId: 7})-[r:ADQUIRIO]->(m:Mutacion)
+RETURN p
+ORDER BY r.orden;
+
+======================================================================================================
+
+Cadena de contagio de la partida 7 (de qué ciudad a cuál saltó la enfermedad):
+
+cypher:
+
+MATCH p = (:Ciudad)-[r:CONTAGIO_A {partidaId: 7}]->(:Ciudad)
+RETURN p
+ORDER BY r.dia;
+
+======================================================================================================
+
+Rutas que el país restringió en la partida 7 y su flujo:
+
+cypher:
+
+MATCH (e:Enfermedad {partidaId: 7})-[r:RESTRINGE]->(c:Ciudad)
+RETURN r.origenId, r.destinoId, r.tipo, r.estado, r.flujo, r.dia
+ORDER BY r.dia;

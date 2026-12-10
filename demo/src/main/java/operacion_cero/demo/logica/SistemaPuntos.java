@@ -16,11 +16,13 @@ import operacion_cero.demo.modelos.Partida;
 public class SistemaPuntos {
 
     // --- Balance (ajustar aquí) ---
-    static final int PUNTOS_INICIALES     = 5;
-    static final int MUERTES_POR_PUNTO    = 500;
-    static final int INFECTADOS_POR_PUNTO = 20_000;
-    static final int PUNTOS_POR_CIUDAD    = 2;
-    public static final int PUNTOS_POR_CIUDAD_ARRASADA = 8;
+    // Los puntos son escasos a propósito: en una partida no alcanza para comprar las 15 mutaciones,
+    // así que el jugador tiene que escoger qué camino evolutivo seguir.
+    static final int PUNTOS_INICIALES     = 10;
+    static final int MUERTES_POR_PUNTO    = 300_000;
+    static final int INFECTADOS_POR_PUNTO = 600_000;
+    static final int PUNTOS_POR_CIUDAD    = 1;
+    public static final int PUNTOS_POR_CIUDAD_ARRASADA = 4;
 
     public void iniciar(Partida partida) {
         partida.setPuntos(PUNTOS_INICIALES);
