@@ -83,7 +83,9 @@ Cada mutación aporta un **porcentaje a su clase** y además puede tener un **ef
 
 ### 4.3 Sistema de puntos
 
-Los puntos se usan para comprar mutaciones: **1 por cada 500 muertes**, **1 por cada 20.000 contagios**, **+2 por ciudad nueva infectada**, **+8 por ciudad arrasada** (sin sanos).
+El jugador empieza con **10 puntos** y gana más para comprar mutaciones: **1 por cada 300.000 muertes**, **1 por cada 600.000 contagios**, **+1 por ciudad nueva infectada** y **+4 por ciudad arrasada** (sin sanos).
+
+Los puntos son escasos a propósito: en una partida alcanzan para comprar entre 10 y 14 de las 15 mutaciones, así que el jugador tiene que escoger qué camino evolutivo seguir.
 
 ### 4.4 Reglas de contagio, muerte y respuesta del país
 
@@ -102,10 +104,19 @@ Los puntos se usan para comprar mutaciones: **1 por cada 500 muertes**, **1 por 
     - **Cierre gradual de rutas:** abierta (100 %) → restringida (30 %) → casi cerrada (10 %). Primero vuelos/puertos (vigilancia), luego TGV (alerta), al final autopistas (emergencia). Las restricciones fallan 30 % de las veces y las rutas reabren por presión económica 6 % de los días. París y ciudades con salud 5 reaccionan antes.
     - **Eventos aleatorios:** vacaciones, partido en París, ola de frío/calor, huelga de transporte. Todos quedan en `eventos_partida`.
 5. **Victoria/derrota:**
-    - Victoria: nadie sano en Francia, o 80 % de la población muerta.
-    - Derrota: cura al 100 %, enfermedad extinta, o 365 días sin ganar.
+    - **Victoria:** muere al menos el 80 % de la población **total** de Francia. No basta con que no quede nadie sano: mientras los infectados sigan vivos, la cura todavía los puede salvar.
+    - **Derrota:** la cura llega al 100 %, la enfermedad se extingue, o pasan 365 días sin ganar.
 
-**Balance verificado por tests** (`GameLoopTest`): jugando bien se gana 6/10 con virus, 9/10 con bacteria, 9/10 con hongo, 8/10 con parásito. Sin comprar mutaciones, 0/10.
+**Balance probado:** la velocidad de la cura depende del agente (constante `CURA_POR_AGENTE` en `RespuestaDelPais`). Los valores se calibraron simulando cientos de partidas con los datos reales: las 20 ciudades y las 60 mutaciones de PostgreSQL y las 94 rutas de Neo4j.
+
+| Agente | Mejor estrategia | Gana con ella | Comprando lo más barato | Sin comprar nada |
+|---|---|---|---|---|
+| Virus | Infección primero | 45 % | 25 % | 0 % |
+| Bacteria | Resistencia primero | 51 % | 10 % | 1 % |
+| Hongo | Infección primero | 46 % | 24 % | 2 % |
+| Parásito | Resistencia primero | 50 % | 10 % | 1 % |
+
+Ganar exige pensar: la bacteria y el parásito deben blindarse contra la cura, mientras que el virus y el hongo deben expandirse primero. Comprar letalidad al principio alerta al país y casi siempre se pierde. Lo verifican los tests `conLaMejorEstrategiaSeGanaLaMitad` y `sinComprarNadaCasiNuncaSeGana` en `GameLoopTest`.
 
 ## 5. Interfaz y flujo
 

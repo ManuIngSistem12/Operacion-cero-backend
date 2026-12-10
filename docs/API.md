@@ -145,7 +145,7 @@ Errores **409**: `"Ya tienes esta mutación"`, `"Primero necesitas la mutación 
 | `evento_aleatorio` | Vacaciones, olas de calor/frío, huelga |
 | `rebrote` | Vuelve el contagio a una ciudad |
 | `mutacion_espontanea` | La enfermedad mutó sola |
-| `ciudad_arrasada` | Ciudad sin sanos (+8 puntos) |
+| `ciudad_a| `ciudad_arrasada` | Ciudad sin sanos (+4 puntos) |rrasada` | Ciudad sin sanos (+8 puntos) |
 | `victoria` / `derrota` | Fin de la partida |
 
 ## Caché en Redis
